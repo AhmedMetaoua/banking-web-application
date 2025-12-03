@@ -63,9 +63,9 @@ export function TransferConfirmation({
     loadBeneficiary()
   }, [beneficiaryId])
 
-  // Check if OTP is required (transfers >= 500 EUR)
+  // Check if OTP is required (transfers >= 300 EUR)
   useEffect(() => {
-    if (amount >= 500) {
+    if (amount >= 300) {
       setRequiresOtp(true)
     }
   }, [amount])
@@ -217,7 +217,7 @@ export function TransferConfirmation({
               </div>
               <div>
                 <h3 className="font-semibold">Security Verification</h3>
-                <p className="text-sm text-muted-foreground">Required for transfers of €500 or more</p>
+                <p className="text-sm text-muted-foreground">Required for transfers of €300 or more</p>
               </div>
             </div>
 

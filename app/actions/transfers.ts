@@ -8,6 +8,7 @@ import { createAuditLog } from "@/lib/security/audit"
 import { checkRateLimit } from "@/lib/security/rate-limit"
 import { sendEmail, getOTPEmailTemplate, getTransferConfirmationTemplate } from "@/lib/email"
 import { transferSchema } from "@/lib/validations/transfer"
+import { createNotification } from "@/app/actions/notifications"
 
 async function getClientInfo() {
   const headersList = await headers()
@@ -59,16 +60,13 @@ export async function requestTransferOTP(userId: string) {
 
     const { ip } = await getClientInfo()
 
-    // Check rate limit
     const rateLimit = await checkRateLimit(ip, "/api/auth/otp")
     if (!rateLimit.allowed) {
       return { error: "Too many requests. Please try again later." }
     }
 
-    // Generate OTP
     const otp = await createOTP(userId, "transfer_confirmation")
 
-    // Send email
     await sendEmail({
       to: user.email,
       subject: "Transfer Verification Code - SecureBank",
@@ -99,7 +97,6 @@ export async function executeTransfer(input: {
     const { beneficiaryId, amount, description, reference, idempotencyKey, otp } = input
     const { ip, userAgent } = await getClientInfo()
 
-    // Validate input
     const validated = transferSchema.safeParse({
       beneficiaryId,
       amount,
@@ -110,13 +107,11 @@ export async function executeTransfer(input: {
       return { error: validated.error.errors[0].message }
     }
 
-    // Check rate limit
     const rateLimit = await checkRateLimit(ip, "/api/transfer")
     if (!rateLimit.allowed) {
       return { error: "Transfer limit reached. Please try again later." }
     }
 
-    // Check for duplicate transfer (idempotency)
     const existingTransfer = await sql`
       SELECT id, status FROM transactions
       WHERE idempotency_key = ${idempotencyKey}
@@ -125,12 +120,10 @@ export async function executeTransfer(input: {
       if (existingTransfer[0].status === "completed") {
         return { error: "This transfer has already been processed" }
       }
-      // Return success for pending transfers (user might be retrying)
       return { success: true, transactionId: existingTransfer[0].id }
     }
 
-    // OTP verification for large transfers (>= 500 EUR)
-    if (amount >= 500) {
+    if (amount >= 300) {
       if (!otp) {
         return { error: "Verification code required for this transfer" }
       }
@@ -140,7 +133,6 @@ export async function executeTransfer(input: {
       }
     }
 
-    // Get user's account
     const accounts = await sql`
       SELECT id, balance, currency FROM accounts
       WHERE user_id = ${user.id}::uuid AND is_active = true
@@ -151,9 +143,8 @@ export async function executeTransfer(input: {
     }
     const account = accounts[0]
 
-    // Get beneficiary
     const beneficiaries = await sql`
-      SELECT id, name, beneficiary_type FROM beneficiaries
+      SELECT id, name, beneficiary_type, account_number FROM beneficiaries
       WHERE id = ${beneficiaryId}::uuid AND user_id = ${user.id}::uuid AND is_active = true
     `
     if (beneficiaries.length === 0) {
@@ -161,17 +152,14 @@ export async function executeTransfer(input: {
     }
     const beneficiary = beneficiaries[0]
 
-    // Calculate fee
     const fee =
       beneficiary.beneficiary_type === "international" ? 5.0 : beneficiary.beneficiary_type === "national" ? 1.0 : 0
     const totalAmount = amount + fee
 
-    // Check sufficient balance
     if (Number(account.balance) < totalAmount) {
       return { error: "Insufficient funds" }
     }
 
-    // Determine transaction type
     const transactionType =
       beneficiary.beneficiary_type === "same_bank"
         ? "transfer_internal"
@@ -179,81 +167,199 @@ export async function executeTransfer(input: {
           ? "transfer_national"
           : "transfer_international"
 
-    // Create transaction and update balance atomically
-    const transactionResult = await sql`
-      WITH updated_account AS (
-        UPDATE accounts 
-        SET balance = balance - ${totalAmount}, updated_at = NOW()
-        WHERE id = ${account.id}::uuid AND balance >= ${totalAmount}
-        RETURNING id
-      )
-      INSERT INTO transactions (
-        idempotency_key, from_account_id, beneficiary_id, amount, currency,
-        transaction_type, status, description, reference, fee, completed_at
-      )
-      SELECT 
-        ${idempotencyKey}, 
-        ${account.id}::uuid, 
-        ${beneficiaryId}::uuid, 
-        ${amount}, 
-        ${account.currency},
-        ${transactionType}, 
-        'completed', 
-        ${description || null}, 
-        ${reference || null}, 
-        ${fee},
-        NOW()
-      FROM updated_account
-      RETURNING id
-    `
-
-    if (transactionResult.length === 0) {
-      return { error: "Transfer failed. Please try again." }
+    let recipientAccountId = null
+    let recipientUserId = null
+    if (beneficiary.beneficiary_type === "same_bank" && beneficiary.account_number) {
+      const recipientAccounts = await sql`
+        SELECT a.id, a.user_id FROM accounts a
+        WHERE a.account_number = ${beneficiary.account_number} AND a.is_active = true
+        LIMIT 1
+      `
+      if (recipientAccounts.length > 0) {
+        recipientAccountId = recipientAccounts[0].id
+        recipientUserId = recipientAccounts[0].user_id
+      }
     }
 
-    const transactionId = transactionResult[0].id
+    if (recipientAccountId) {
+      const transactionResult = await sql`
+        WITH debit_sender AS (
+          UPDATE accounts 
+          SET balance = balance - ${totalAmount}, updated_at = NOW()
+          WHERE id = ${account.id}::uuid AND balance >= ${totalAmount}
+          RETURNING id
+        ),
+        credit_recipient AS (
+          UPDATE accounts 
+          SET balance = balance + ${amount}, updated_at = NOW()
+          WHERE id = ${recipientAccountId}::uuid
+          RETURNING id
+        )
+        INSERT INTO transactions (
+          idempotency_key, from_account_id, to_account_id, beneficiary_id, amount, currency,
+          transaction_type, status, description, reference, fee, completed_at
+        )
+        SELECT 
+          ${idempotencyKey}, 
+          ${account.id}::uuid,
+          ${recipientAccountId}::uuid,
+          ${beneficiaryId}::uuid, 
+          ${amount}, 
+          ${account.currency},
+          ${transactionType}, 
+          'completed', 
+          ${description || null}, 
+          ${reference || null}, 
+          ${fee},
+          NOW()
+        FROM debit_sender, credit_recipient
+        RETURNING id
+      `
 
-    // Log the transfer
-    await createAuditLog({
-      userId: user.id,
-      action: "transfer_completed",
-      entityType: "transaction",
-      entityId: transactionId,
-      ipAddress: ip,
-      userAgent,
-      details: {
-        amount,
-        fee,
-        beneficiaryId,
-        beneficiaryName: beneficiary.name,
-        transactionType,
-      },
-    })
+      if (transactionResult.length === 0) {
+        return { error: "Transfer failed. Please try again." }
+      }
 
-    // Send confirmation email
-    await sendEmail({
-      to: user.email,
-      subject: "Transfer Confirmation - SecureBank",
-      html: getTransferConfirmationTemplate({
-        amount: amount.toFixed(2),
-        currency: account.currency,
-        beneficiaryName: beneficiary.name,
-        reference,
-        date: new Date().toLocaleDateString("en-US", {
-          year: "numeric",
-          month: "long",
-          day: "numeric",
-          hour: "2-digit",
-          minute: "2-digit",
+      const transactionId = transactionResult[0].id
+
+      if (recipientUserId && recipientUserId !== user.id) {
+        await createNotification({
+          userId: recipientUserId,
+          title: "Money Received",
+          message: `You received ${account.currency} ${amount.toFixed(2)} from ${user.name}${description ? ` - ${description}` : ""}`,
+          type: "transfer_received",
+          relatedEntityType: "transaction",
+          relatedEntityId: transactionId,
+        })
+      }
+
+      await createNotification({
+        userId: user.id,
+        title: "Transfer Sent",
+        message: `You sent ${account.currency} ${amount.toFixed(2)} to ${beneficiary.name}`,
+        type: "transfer_sent",
+        relatedEntityType: "transaction",
+        relatedEntityId: transactionId,
+      })
+
+      await createAuditLog({
+        userId: user.id,
+        action: "transfer_completed",
+        entityType: "transaction",
+        entityId: transactionId,
+        ipAddress: ip,
+        userAgent,
+        details: {
+          amount,
+          fee,
+          beneficiaryId,
+          beneficiaryName: beneficiary.name,
+          transactionType,
+          recipientAccountId,
+        },
+      })
+
+      await sendEmail({
+        to: user.email,
+        subject: "Transfer Confirmation - SecureBank",
+        html: getTransferConfirmationTemplate({
+          amount: amount.toFixed(2),
+          currency: account.currency,
+          beneficiaryName: beneficiary.name,
+          reference,
+          date: new Date().toLocaleDateString("en-US", {
+            year: "numeric",
+            month: "long",
+            day: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
         }),
-      }),
-    })
+      })
 
-    return { success: true, transactionId }
+      return { success: true, transactionId }
+    } else {
+      const transactionResult = await sql`
+        WITH updated_account AS (
+          UPDATE accounts 
+          SET balance = balance - ${totalAmount}, updated_at = NOW()
+          WHERE id = ${account.id}::uuid AND balance >= ${totalAmount}
+          RETURNING id
+        )
+        INSERT INTO transactions (
+          idempotency_key, from_account_id, beneficiary_id, amount, currency,
+          transaction_type, status, description, reference, fee, completed_at
+        )
+        SELECT 
+          ${idempotencyKey}, 
+          ${account.id}::uuid, 
+          ${beneficiaryId}::uuid, 
+          ${amount}, 
+          ${account.currency},
+          ${transactionType}, 
+          'completed', 
+          ${description || null}, 
+          ${reference || null}, 
+          ${fee},
+          NOW()
+        FROM updated_account
+        RETURNING id
+      `
+
+      if (transactionResult.length === 0) {
+        return { error: "Transfer failed. Please try again." }
+      }
+
+      const transactionId = transactionResult[0].id
+
+      await createNotification({
+        userId: user.id,
+        title: "Transfer Sent",
+        message: `You sent ${account.currency} ${amount.toFixed(2)} to ${beneficiary.name}`,
+        type: "transfer_sent",
+        relatedEntityType: "transaction",
+        relatedEntityId: transactionId,
+      })
+
+      await createAuditLog({
+        userId: user.id,
+        action: "transfer_completed",
+        entityType: "transaction",
+        entityId: transactionId,
+        ipAddress: ip,
+        userAgent,
+        details: {
+          amount,
+          fee,
+          beneficiaryId,
+          beneficiaryName: beneficiary.name,
+          transactionType,
+        },
+      })
+
+      await sendEmail({
+        to: user.email,
+        subject: "Transfer Confirmation - SecureBank",
+        html: getTransferConfirmationTemplate({
+          amount: amount.toFixed(2),
+          currency: account.currency,
+          beneficiaryName: beneficiary.name,
+          reference,
+          date: new Date().toLocaleDateString("en-US", {
+            year: "numeric",
+            month: "long",
+            day: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
+        }),
+      })
+
+      return { success: true, transactionId }
+    }
   } catch (error) {
     console.error("Execute transfer error:", error)
 
-    // Log failed transfer
     const user = await getSession()
     if (user) {
       const { ip, userAgent } = await getClientInfo()

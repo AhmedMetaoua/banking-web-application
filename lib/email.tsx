@@ -7,7 +7,7 @@ interface EmailParams {
   html: string
 }
 
-const isDevelopment = process.env.NODE_ENV !== "production"
+const isProduction = process.env.VERCEL_ENV === "production" && process.env.NODE_ENV === "production"
 
 export async function sendEmail(params: EmailParams): Promise<boolean> {
   const { to, subject, html } = params
@@ -15,25 +15,11 @@ export async function sendEmail(params: EmailParams): Promise<boolean> {
   // If Resend API key is not configured, log the email for development
   if (!process.env.RESEND_API_KEY) {
     console.log("[Email Service] No API key - Would send email:", { to, subject })
-    return true
-  }
-
-  // Resend only allows sending to verified domains or using their test address
-  const isTestEmail = to.endsWith("@resend.dev")
-  const hasVerifiedDomain = process.env.EMAIL_FROM && !process.env.EMAIL_FROM.includes("@yourbank.com")
-
-  if (isDevelopment && !isTestEmail && !hasVerifiedDomain) {
-    console.log("═".repeat(60))
-    console.log("[Email Service - DEV MODE] Email would be sent:")
-    console.log(`To: ${to}`)
-    console.log(`Subject: ${subject}`)
-    console.log("─".repeat(60))
     // Extract OTP code if present for easy testing
     const otpMatch = html.match(/letter-spacing: 8px[^>]*>(\d{6})</)
     if (otpMatch) {
-      console.log(`🔐 OTP CODE: ${otpMatch[1]}`)
+      console.log(`[Email Service] OTP CODE: ${otpMatch[1]}`)
     }
-    console.log("═".repeat(60))
     return true
   }
 
@@ -53,20 +39,26 @@ export async function sendEmail(params: EmailParams): Promise<boolean> {
     })
 
     if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}))
+      let errorData: Record<string, unknown> = {}
+      try {
+        errorData = await response.json()
+      } catch {
+        errorData = { status: response.status, statusText: response.statusText }
+      }
+
       console.error("[Email Service] API error:", errorData)
 
-      if (isDevelopment && errorData.name === "validation_error") {
+      if (!isProduction) {
         console.log("═".repeat(60))
-        console.log("[Email Service - DEV FALLBACK] Domain not verified, logging email:")
+        console.log("[Email Service - FALLBACK] Email sending failed, simulating email:")
         console.log(`To: ${to}`)
         console.log(`Subject: ${subject}`)
         const otpMatch = html.match(/letter-spacing: 8px[^>]*>(\d{6})</)
         if (otpMatch) {
-          console.log(`🔐 OTP CODE: ${otpMatch[1]}`)
+          console.log(`OTP CODE: ${otpMatch[1]}`)
         }
         console.log("═".repeat(60))
-        return true
+        return true // Return success to allow flow to continue
       }
       return false
     }
@@ -74,8 +66,12 @@ export async function sendEmail(params: EmailParams): Promise<boolean> {
     return true
   } catch (error) {
     console.error("[Email Service] Error sending email:", error)
-    if (isDevelopment) {
-      console.log("[Email Service] Dev mode - continuing despite error")
+    if (!isProduction) {
+      console.log("[Email Service] Non-production mode - continuing despite error")
+      const otpMatch = html.match(/letter-spacing: 8px[^>]*>(\d{6})</)
+      if (otpMatch) {
+        console.log(`[Email Service] OTP CODE: ${otpMatch[1]}`)
+      }
       return true
     }
     return false

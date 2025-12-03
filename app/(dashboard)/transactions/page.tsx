@@ -33,17 +33,28 @@ export default async function TransactionsPage({ searchParams }: TransactionsPag
   const limit = 10
   const offset = (page - 1) * limit
 
-  // Fetch transactions
   const transactions = await sql`
     SELECT 
       t.id, t.amount, t.currency, t.transaction_type, t.status, 
       t.description, t.reference, t.fee, t.created_at, t.completed_at,
+      t.from_account_id, t.to_account_id,
       b.name as beneficiary_name,
-      b.bank_name as beneficiary_bank
+      b.bank_name as beneficiary_bank,
+      sender_acc.account_number as sender_account_number,
+      sender_user.name as sender_name,
+      CASE 
+        WHEN t.from_account_id IN (SELECT id FROM accounts WHERE user_id = ${user.id}::uuid) THEN 'outgoing'
+        WHEN t.to_account_id IN (SELECT id FROM accounts WHERE user_id = ${user.id}::uuid) THEN 'incoming'
+        ELSE 'outgoing'
+      END as direction
     FROM transactions t
     LEFT JOIN beneficiaries b ON t.beneficiary_id = b.id
-    LEFT JOIN accounts a ON t.from_account_id = a.id
-    WHERE a.user_id = ${user.id}::uuid
+    LEFT JOIN accounts sender_acc ON t.from_account_id = sender_acc.id
+    LEFT JOIN users sender_user ON sender_acc.user_id = sender_user.id
+    WHERE (
+      t.from_account_id IN (SELECT id FROM accounts WHERE user_id = ${user.id}::uuid)
+      OR t.to_account_id IN (SELECT id FROM accounts WHERE user_id = ${user.id}::uuid)
+    )
     ${params.type && params.type !== "all" ? sql`AND t.transaction_type = ${params.type}` : sql``}
     ${params.status && params.status !== "all" ? sql`AND t.status = ${params.status}` : sql``}
     ${params.from ? sql`AND t.created_at >= ${params.from}::timestamp` : sql``}
@@ -52,12 +63,13 @@ export default async function TransactionsPage({ searchParams }: TransactionsPag
     LIMIT ${limit} OFFSET ${offset}
   `
 
-  // Get total count
   const countResult = await sql`
     SELECT COUNT(*) as total
     FROM transactions t
-    LEFT JOIN accounts a ON t.from_account_id = a.id
-    WHERE a.user_id = ${user.id}::uuid
+    WHERE (
+      t.from_account_id IN (SELECT id FROM accounts WHERE user_id = ${user.id}::uuid)
+      OR t.to_account_id IN (SELECT id FROM accounts WHERE user_id = ${user.id}::uuid)
+    )
     ${params.type && params.type !== "all" ? sql`AND t.transaction_type = ${params.type}` : sql``}
     ${params.status && params.status !== "all" ? sql`AND t.status = ${params.status}` : sql``}
     ${params.from ? sql`AND t.created_at >= ${params.from}::timestamp` : sql``}

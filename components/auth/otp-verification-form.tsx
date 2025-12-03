@@ -36,6 +36,7 @@ export function OTPVerificationForm() {
       if (result.error) {
         toast.error(result.error)
         setOtp("")
+        setIsLoading(false)
         return
       }
 
@@ -44,14 +45,12 @@ export function OTPVerificationForm() {
         router.push("/auth/login")
       } else if (type === "mfa") {
         toast.success("Verification successful!")
-        router.push("/dashboard")
-        router.refresh()
+        window.location.href = "/dashboard"
       } else if (type === "password_reset") {
         router.push(`/auth/reset-password?token=${result.token}&userId=${userId}`)
       }
     } catch {
       toast.error("An unexpected error occurred")
-    } finally {
       setIsLoading(false)
     }
   }

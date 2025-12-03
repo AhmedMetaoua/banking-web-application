@@ -26,16 +26,24 @@ export default async function DashboardPage() {
     WHERE user_id = ${user.id}::uuid AND is_active = true
   `
 
-  // Fetch recent transactions
   const transactions = await sql`
     SELECT 
       t.id, t.amount, t.currency, t.transaction_type, t.status, 
       t.description, t.reference, t.created_at,
-      b.name as beneficiary_name
+      b.name as beneficiary_name,
+      CASE 
+        WHEN t.from_account_id IN (SELECT id FROM accounts WHERE user_id = ${user.id}::uuid) THEN 'outgoing'
+        ELSE 'incoming'
+      END as direction,
+      sender_user.name as sender_name
     FROM transactions t
     LEFT JOIN beneficiaries b ON t.beneficiary_id = b.id
-    LEFT JOIN accounts a ON t.from_account_id = a.id
-    WHERE a.user_id = ${user.id}::uuid
+    LEFT JOIN accounts sender_acc ON t.from_account_id = sender_acc.id
+    LEFT JOIN users sender_user ON sender_acc.user_id = sender_user.id
+    LEFT JOIN accounts receiver_acc ON t.to_account_id = receiver_acc.id
+    WHERE 
+      t.from_account_id IN (SELECT id FROM accounts WHERE user_id = ${user.id}::uuid)
+      OR t.to_account_id IN (SELECT id FROM accounts WHERE user_id = ${user.id}::uuid)
     ORDER BY t.created_at DESC
     LIMIT 5
   `

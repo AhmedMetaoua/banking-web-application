@@ -6,9 +6,11 @@ interface RateLimitConfig {
 }
 
 const rateLimitConfigs: Record<string, RateLimitConfig> = {
-  "/api/auth/login": { maxRequests: 5, windowMs: 15 * 60 * 1000 }, // 5 requests per 15 minutes
-  "/api/auth/register": { maxRequests: 3, windowMs: 60 * 60 * 1000 }, // 3 requests per hour
-  "/api/auth/otp": { maxRequests: 5, windowMs: 15 * 60 * 1000 }, // 5 requests per 15 minutes
+  "/api/auth/login": { maxRequests: 10, windowMs: 15 * 60 * 1000 }, // 10 requests per 15 minutes
+  "/api/auth/register": { maxRequests: 5, windowMs: 60 * 60 * 1000 }, // 5 requests per hour
+  "/api/auth/otp": { maxRequests: 15, windowMs: 15 * 60 * 1000 }, // 15 requests per 15 minutes
+  "/api/auth/otp-verify": { maxRequests: 10, windowMs: 15 * 60 * 1000 }, // Separate limit for OTP verification
+  "/api/auth/otp-resend": { maxRequests: 5, windowMs: 15 * 60 * 1000 }, // Separate limit for OTP resend
   "/api/transfer": { maxRequests: 10, windowMs: 60 * 60 * 1000 }, // 10 transfers per hour
   default: { maxRequests: 100, windowMs: 60 * 1000 }, // 100 requests per minute
 }

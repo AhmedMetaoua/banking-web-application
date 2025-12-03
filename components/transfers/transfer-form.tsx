@@ -258,11 +258,11 @@ export function TransferForm({ account, beneficiaries, preselectedBeneficiaryId,
       )}
 
       {/* MFA Warning */}
-      {amount >= 500 && !userHasMfa && (
+      {amount >= 300 && !userHasMfa && (
         <Alert>
           <AlertCircle className="h-4 w-4" />
           <AlertDescription>
-            Transfers of {formatCurrency(500, account.currency)} or more require two-factor authentication.{" "}
+            Transfers of {formatCurrency(300, account.currency)} or more require two-factor authentication.{" "}
             <Link href="/settings" className="font-medium text-primary hover:underline">
               Enable MFA
             </Link>

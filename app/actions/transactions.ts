@@ -23,17 +23,26 @@ export async function exportTransactions(input: {
 
     const { format, filters } = input
 
-    // Fetch all transactions matching filters
     const transactions = await sql`
       SELECT 
         t.id, t.amount, t.currency, t.transaction_type, t.status, 
         t.description, t.reference, t.fee, t.created_at, t.completed_at,
         b.name as beneficiary_name,
-        b.bank_name as beneficiary_bank
+        b.bank_name as beneficiary_bank,
+        CASE 
+          WHEN a_from.user_id = ${user.id}::uuid THEN 'outgoing'
+          ELSE 'incoming'
+        END as direction,
+        CASE 
+          WHEN a_from.user_id = ${user.id}::uuid THEN b.name
+          ELSE sender.name
+        END as counterparty_name
       FROM transactions t
       LEFT JOIN beneficiaries b ON t.beneficiary_id = b.id
-      LEFT JOIN accounts a ON t.from_account_id = a.id
-      WHERE a.user_id = ${user.id}::uuid
+      LEFT JOIN accounts a_from ON t.from_account_id = a_from.id
+      LEFT JOIN accounts a_to ON t.to_account_id = a_to.id
+      LEFT JOIN users sender ON a_from.user_id = sender.id
+      WHERE (a_from.user_id = ${user.id}::uuid OR a_to.user_id = ${user.id}::uuid)
       ${filters?.type && filters.type !== "all" ? sql`AND t.transaction_type = ${filters.type}` : sql``}
       ${filters?.status && filters.status !== "all" ? sql`AND t.status = ${filters.status}` : sql``}
       ${filters?.from ? sql`AND t.created_at >= ${filters.from}::timestamp` : sql``}
@@ -47,17 +56,17 @@ export async function exportTransactions(input: {
       return { data }
     }
 
-    // CSV format
-    const headers = ["Date", "Reference", "Type", "Beneficiary", "Description", "Amount", "Fee", "Status"]
+    const headers = ["Date", "Reference", "Direction", "Type", "Counterparty", "Description", "Amount", "Fee", "Status"]
 
     const rows = transactions.map((t) => [
       formatDate(t.created_at),
       t.reference || "",
+      t.direction === "incoming" ? "Received" : "Sent",
       t.transaction_type,
-      t.beneficiary_name || "",
+      t.counterparty_name || t.beneficiary_name || "",
       t.description || "",
-      formatCurrency(Number(t.amount), t.currency),
-      formatCurrency(Number(t.fee), t.currency),
+      `${t.direction === "incoming" ? "+" : "-"}${formatCurrency(Number(t.amount), t.currency)}`,
+      formatCurrency(Number(t.fee || 0), t.currency),
       t.status,
     ])
 

@@ -4,7 +4,6 @@
 -- Enable UUID extension
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 
-DELETE FROM users WHERE email = 'mtawakjkj@gmail.com';
 
 -- Users table (extends neon_auth.users_sync with banking-specific data)
 CREATE TABLE IF NOT EXISTS users (

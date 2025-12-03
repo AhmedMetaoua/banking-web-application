@@ -45,7 +45,18 @@ interface BeneficiaryListProps {
 const typeConfig = {
   same_bank: { label: "Same Bank", icon: Building2, color: "bg-primary/10 text-primary" },
   national: { label: "National", icon: Landmark, color: "bg-accent/10 text-accent" },
-  international: { label: "International", icon: Globe, color: "bg-success/10 text-success" },
+  international: { label: "International", icon: Globe, color: "bg-green-500/10 text-green-500" },
+}
+
+function formatAccountNumber(accountNumber: string): string {
+  // Remove any existing spaces and format with space every 4 characters
+  const cleaned = accountNumber.replace(/\s/g, "")
+  return cleaned.replace(/(.{4})/g, "$1 ").trim()
+}
+
+function formatIBAN(iban: string): string {
+  const cleaned = iban.replace(/\s/g, "")
+  return cleaned.replace(/(.{4})/g, "$1 ").trim()
 }
 
 export function BeneficiaryList({ beneficiaries }: BeneficiaryListProps) {
@@ -139,13 +150,13 @@ export function BeneficiaryList({ beneficiaries }: BeneficiaryListProps) {
                   {beneficiary.account_number && (
                     <div className="flex justify-between">
                       <span className="text-muted-foreground">Account</span>
-                      <span className="font-mono text-xs">{beneficiary.account_number}</span>
+                      <span className="font-mono text-xs">{formatAccountNumber(beneficiary.account_number)}</span>
                     </div>
                   )}
                   {beneficiary.iban && (
                     <div className="flex justify-between">
                       <span className="text-muted-foreground">IBAN</span>
-                      <span className="font-mono text-xs truncate max-w-[150px]">{beneficiary.iban}</span>
+                      <span className="font-mono text-xs truncate max-w-[180px]">{formatIBAN(beneficiary.iban)}</span>
                     </div>
                   )}
                   {beneficiary.bic && (

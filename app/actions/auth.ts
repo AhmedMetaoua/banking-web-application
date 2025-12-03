@@ -212,8 +212,7 @@ export async function verifyOTP(input: {
     const { code, type, userId } = input
     const { ip, userAgent } = await getClientInfo()
 
-    // Check rate limit
-    const rateLimit = await checkRateLimit(ip, "/api/auth/otp")
+    const rateLimit = await checkRateLimit(ip, "/api/auth/otp-verify")
     if (!rateLimit.allowed) {
       return { error: "Too many verification attempts. Please try again later." }
     }
@@ -271,8 +270,7 @@ export async function resendOTP(input: {
     const { type, userId } = input
     const { ip } = await getClientInfo()
 
-    // Check rate limit
-    const rateLimit = await checkRateLimit(ip, "/api/auth/otp")
+    const rateLimit = await checkRateLimit(ip, "/api/auth/otp-resend")
     if (!rateLimit.allowed) {
       return { error: "Too many requests. Please try again later." }
     }

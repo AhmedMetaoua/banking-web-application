@@ -14,6 +14,8 @@ interface Transaction {
   reference?: string
   created_at: string
   beneficiary_name?: string
+  direction?: string
+  sender_name?: string
 }
 
 interface RecentTransactionsProps {
@@ -37,8 +39,12 @@ export function RecentTransactions({ transactions }: RecentTransactionsProps) {
       <CardContent className="p-0">
         <div className="divide-y divide-border">
           {transactions.map((transaction) => {
-            const isOutgoing = transaction.transaction_type.includes("transfer")
+            const isOutgoing = transaction.direction === "outgoing"
             const amount = Number(transaction.amount)
+
+            const displayName = isOutgoing
+              ? transaction.beneficiary_name || transaction.description || "Transfer"
+              : transaction.sender_name || "Received Transfer"
 
             return (
               <div key={transaction.id} className="flex items-center justify-between p-4">
@@ -56,9 +62,7 @@ export function RecentTransactions({ transactions }: RecentTransactionsProps) {
                     )}
                   </div>
                   <div>
-                    <p className="font-medium">
-                      {transaction.beneficiary_name || transaction.description || "Transfer"}
-                    </p>
+                    <p className="font-medium">{displayName}</p>
                     <p className="text-sm text-muted-foreground">{formatDate(transaction.created_at)}</p>
                   </div>
                 </div>

@@ -1,5 +1,7 @@
 "use client"
 
+import type React from "react"
+
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { useForm } from "react-hook-form"
@@ -12,6 +14,17 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { beneficiarySchema, type BeneficiaryInput } from "@/lib/validations/beneficiary"
 import { createBeneficiary, updateBeneficiary } from "@/app/actions/beneficiaries"
+
+function formatAccountNumber(value: string): string {
+  // Remove all non-digits
+  const digits = value.replace(/\D/g, "")
+  // Add space every 4 digits
+  return digits.replace(/(.{4})/g, "$1 ").trim()
+}
+
+function unformatAccountNumber(value: string): string {
+  return value.replace(/\s/g, "")
+}
 
 interface BeneficiaryFormProps {
   beneficiary?: {
@@ -28,6 +41,9 @@ interface BeneficiaryFormProps {
 export function BeneficiaryForm({ beneficiary }: BeneficiaryFormProps) {
   const router = useRouter()
   const [isLoading, setIsLoading] = useState(false)
+  const [formattedAccountNumber, setFormattedAccountNumber] = useState(
+    beneficiary?.accountNumber ? formatAccountNumber(beneficiary.accountNumber) : "",
+  )
   const isEditing = !!beneficiary
 
   const {
@@ -35,6 +51,7 @@ export function BeneficiaryForm({ beneficiary }: BeneficiaryFormProps) {
     handleSubmit,
     watch,
     setValue,
+    reset,
     formState: { errors },
   } = useForm<BeneficiaryInput>({
     resolver: zodResolver(beneficiarySchema),
@@ -50,6 +67,16 @@ export function BeneficiaryForm({ beneficiary }: BeneficiaryFormProps) {
 
   const beneficiaryType = watch("beneficiaryType")
 
+  function handleAccountNumberChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const rawValue = e.target.value
+    const unformatted = unformatAccountNumber(rawValue)
+    // Limit to 16 digits
+    const limited = unformatted.slice(0, 16)
+    const formatted = formatAccountNumber(limited)
+    setFormattedAccountNumber(formatted)
+    setValue("accountNumber", limited)
+  }
+
   async function onSubmit(data: BeneficiaryInput) {
     setIsLoading(true)
     try {
@@ -61,6 +88,19 @@ export function BeneficiaryForm({ beneficiary }: BeneficiaryFormProps) {
       }
 
       toast.success(isEditing ? "Beneficiary updated" : "Beneficiary added")
+
+      if (!isEditing) {
+        reset({
+          name: "",
+          bankName: "",
+          accountNumber: "",
+          iban: "",
+          bic: "",
+          beneficiaryType: "same_bank",
+        })
+        setFormattedAccountNumber("")
+      }
+
       router.push("/beneficiaries")
       router.refresh()
     } catch {
@@ -106,16 +146,18 @@ export function BeneficiaryForm({ beneficiary }: BeneficiaryFormProps) {
         {errors.bankName && <p className="text-sm text-destructive">{errors.bankName.message}</p>}
       </div>
 
-      {/* Account Number (for same_bank and national) */}
+      {/* Account Number (for same_bank and national) - with formatting */}
       {(beneficiaryType === "same_bank" || beneficiaryType === "national") && (
         <div className="space-y-2">
           <Label htmlFor="accountNumber">Account Number {beneficiaryType === "same_bank" && "*"}</Label>
           <Input
             id="accountNumber"
-            placeholder="1000123456789012"
+            placeholder="1234 5678 9012 3456"
             disabled={isLoading}
-            {...register("accountNumber")}
+            value={formattedAccountNumber}
+            onChange={handleAccountNumberChange}
           />
+          <p className="text-xs text-muted-foreground">Enter 16-digit account number</p>
           {errors.accountNumber && <p className="text-sm text-destructive">{errors.accountNumber.message}</p>}
         </div>
       )}
