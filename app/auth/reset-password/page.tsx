@@ -1,11 +1,32 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 import { Shield } from "lucide-react"
+import { Suspense } from "react"
 import { ResetPasswordForm } from "@/components/auth/reset-password-form"
 
 export const metadata: Metadata = {
   title: "Reset Password - SecureBank",
   description: "Set your new password",
+}
+
+function ResetPasswordLoading() {
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col items-center text-center">
+        <div className="h-12 w-12 rounded-full bg-muted animate-pulse" />
+        <div className="mt-4 h-4 w-48 bg-muted rounded animate-pulse" />
+      </div>
+      <div className="space-y-2">
+        <div className="h-4 w-24 bg-muted rounded animate-pulse" />
+        <div className="h-10 w-full bg-muted rounded animate-pulse" />
+      </div>
+      <div className="space-y-2">
+        <div className="h-4 w-32 bg-muted rounded animate-pulse" />
+        <div className="h-10 w-full bg-muted rounded animate-pulse" />
+      </div>
+      <div className="h-10 w-full bg-muted rounded animate-pulse" />
+    </div>
+  )
 }
 
 export default function ResetPasswordPage() {
@@ -25,7 +46,9 @@ export default function ResetPasswordPage() {
 
         {/* Reset Password Form */}
         <div className="rounded-xl border border-border bg-card p-8 shadow-sm">
-          <ResetPasswordForm />
+          <Suspense fallback={<ResetPasswordLoading />}>
+            <ResetPasswordForm />
+          </Suspense>
         </div>
       </div>
     </div>
