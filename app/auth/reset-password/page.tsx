@@ -9,6 +9,8 @@ export const metadata: Metadata = {
   description: "Set your new password",
 }
 
+export const dynamic = "force-dynamic"
+
 function ResetPasswordLoading() {
   return (
     <div className="space-y-6">

@@ -10,6 +10,8 @@ export const metadata: Metadata = {
   description: "Verify your identity with OTP",
 }
 
+export const dynamic = "force-dynamic"
+
 function OTPFormSkeleton() {
   return (
     <div className="space-y-6">
