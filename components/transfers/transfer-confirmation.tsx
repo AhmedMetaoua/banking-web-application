@@ -43,7 +43,6 @@ export function TransferConfirmation({
   const [isLoading, setIsLoading] = useState(false)
   const [isSuccess, setIsSuccess] = useState(false)
   const [beneficiary, setBeneficiary] = useState<BeneficiaryDetails | null>(null)
-  const [requiresOtp, setRequiresOtp] = useState(false)
   const [otp, setOtp] = useState("")
   const [otpSent, setOtpSent] = useState(false)
 
@@ -63,13 +62,6 @@ export function TransferConfirmation({
     loadBeneficiary()
   }, [beneficiaryId])
 
-  // Check if OTP is required (transfers >= 300 EUR)
-  useEffect(() => {
-    if (amount >= 300) {
-      setRequiresOtp(true)
-    }
-  }, [amount])
-
   async function handleSendOtp() {
     setIsLoading(true)
     try {
@@ -88,7 +80,7 @@ export function TransferConfirmation({
   }
 
   async function handleConfirm() {
-    if (requiresOtp && otp.length !== 6) {
+    if (otp.length !== 6) {
       toast.error("Please enter the verification code")
       return
     }
@@ -101,7 +93,7 @@ export function TransferConfirmation({
         description,
         reference,
         idempotencyKey,
-        otp: requiresOtp ? otp : undefined,
+        otp, // Always send OTP
       })
 
       if (result.error) {
@@ -207,59 +199,58 @@ export function TransferConfirmation({
         </CardContent>
       </Card>
 
-      {/* OTP Verification for large transfers */}
-      {requiresOtp && (
-        <Card>
-          <CardContent className="p-6">
-            <div className="flex items-center gap-3 mb-4">
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10">
-                <Shield className="h-5 w-5 text-primary" />
-              </div>
-              <div>
-                <h3 className="font-semibold">Security Verification</h3>
-                <p className="text-sm text-muted-foreground">Required for transfers of €300 or more</p>
-              </div>
+      <Card>
+        <CardContent className="p-6">
+          <div className="flex items-center gap-3 mb-4">
+            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10">
+              <Shield className="h-5 w-5 text-primary" />
             </div>
+            <div>
+              <h3 className="font-semibold">Security Verification Required</h3>
+              <p className="text-sm text-muted-foreground">
+                Enter the code sent to your email to authorize this transfer
+              </p>
+            </div>
+          </div>
 
-            {!otpSent ? (
-              <Button onClick={handleSendOtp} disabled={isLoading} className="w-full">
-                {isLoading ? (
-                  <>
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Sending...
-                  </>
-                ) : (
-                  "Send Verification Code"
-                )}
-              </Button>
-            ) : (
-              <div className="space-y-4">
-                <p className="text-sm text-muted-foreground text-center">Enter the 6-digit code sent to your email</p>
-                <div className="flex justify-center">
-                  <InputOTP maxLength={6} value={otp} onChange={(value) => setOtp(value)} disabled={isLoading}>
-                    <InputOTPGroup>
-                      <InputOTPSlot index={0} />
-                      <InputOTPSlot index={1} />
-                      <InputOTPSlot index={2} />
-                      <InputOTPSlot index={3} />
-                      <InputOTPSlot index={4} />
-                      <InputOTPSlot index={5} />
-                    </InputOTPGroup>
-                  </InputOTP>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleSendOtp}
-                  className="w-full text-center text-sm text-primary hover:underline"
-                  disabled={isLoading}
-                >
-                  Resend code
-                </button>
+          {!otpSent ? (
+            <Button onClick={handleSendOtp} disabled={isLoading} className="w-full">
+              {isLoading ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Sending...
+                </>
+              ) : (
+                "Send Verification Code"
+              )}
+            </Button>
+          ) : (
+            <div className="space-y-4">
+              <p className="text-sm text-muted-foreground text-center">Enter the 6-digit code sent to your email</p>
+              <div className="flex justify-center">
+                <InputOTP maxLength={6} value={otp} onChange={(value) => setOtp(value)} disabled={isLoading}>
+                  <InputOTPGroup>
+                    <InputOTPSlot index={0} />
+                    <InputOTPSlot index={1} />
+                    <InputOTPSlot index={2} />
+                    <InputOTPSlot index={3} />
+                    <InputOTPSlot index={4} />
+                    <InputOTPSlot index={5} />
+                  </InputOTPGroup>
+                </InputOTP>
               </div>
-            )}
-          </CardContent>
-        </Card>
-      )}
+              <button
+                type="button"
+                onClick={handleSendOtp}
+                className="w-full text-center text-sm text-primary hover:underline"
+                disabled={isLoading}
+              >
+                Resend code
+              </button>
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {/* Warning */}
       <Alert>
@@ -274,11 +265,7 @@ export function TransferConfirmation({
         <Button variant="outline" className="flex-1 bg-transparent" onClick={() => router.back()} disabled={isLoading}>
           Cancel
         </Button>
-        <Button
-          className="flex-1"
-          onClick={handleConfirm}
-          disabled={isLoading || (requiresOtp && (!otpSent || otp.length !== 6))}
-        >
+        <Button className="flex-1" onClick={handleConfirm} disabled={isLoading || !otpSent || otp.length !== 6}>
           {isLoading ? (
             <>
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />

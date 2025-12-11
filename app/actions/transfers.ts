@@ -123,14 +123,12 @@ export async function executeTransfer(input: {
       return { success: true, transactionId: existingTransfer[0].id }
     }
 
-    if (amount >= 300) {
-      if (!otp) {
-        return { error: "Verification code required for this transfer" }
-      }
-      const isValidOtp = await verifyOTP(user.id, otp, "transfer_confirmation")
-      if (!isValidOtp) {
-        return { error: "Invalid or expired verification code" }
-      }
+    if (!otp) {
+      return { error: "Verification code required to authorize this transfer" }
+    }
+    const isValidOtp = await verifyOTP(user.id, otp, "transfer_confirmation")
+    if (!isValidOtp) {
+      return { error: "Invalid or expired verification code" }
     }
 
     const accounts = await sql`

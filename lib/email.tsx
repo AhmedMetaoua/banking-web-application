@@ -1,87 +1,59 @@
-// Email service using Resend API
-// Note: You'll need to add RESEND_API_KEY to environment variables
+// Email service using Brevo API (formerly Sendinblue)
+// You'll need to add BREVO_API_KEY to environment variables
+// Get your API key from: https://app.brevo.com/settings/keys/api
+// Verify your sender email at: https://app.brevo.com/senders/list
 
 interface EmailParams {
   to: string
   subject: string
   html: string
+  toName?: string
 }
 
-const isStrictProduction = process.env.VERCEL_ENV === "production" && process.env.NODE_ENV === "production"
-
 export async function sendEmail(params: EmailParams): Promise<boolean> {
-  const { to, subject, html } = params
+  const { to, subject, html, toName } = params
 
-  // Helper to extract and log OTP for development/testing
-  const logEmailFallback = () => {
-    console.log("═".repeat(60))
-    console.log("[Email Service - FALLBACK MODE]")
-    console.log(`To: ${to}`)
-    console.log(`Subject: ${subject}`)
-    const otpMatch = html.match(/letter-spacing: 8px[^>]*>(\d{6})</)
-    if (otpMatch) {
-      console.log(`🔐 OTP CODE: ${otpMatch[1]}`)
-    }
-    console.log("═".repeat(60))
+  if (!process.env.BREVO_API_KEY) {
+    console.error("[Email Service] BREVO_API_KEY not configured")
+    return false
   }
 
-  // If Resend API key is not configured, log the email for development
-  if (!process.env.RESEND_API_KEY) {
-    console.log("[Email Service] No API key configured")
-    logEmailFallback()
-    return true
-  }
+  const senderEmail = process.env.EMAIL_FROM || "noreply@securebank.com"
+  const senderName = process.env.EMAIL_FROM_NAME || "SecureBank"
 
   try {
-    const response = await fetch("https://api.resend.com/emails", {
+    const response = await fetch("https://api.brevo.com/v3/smtp/email", {
       method: "POST",
       headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+        accept: "application/json",
+        "api-key": process.env.BREVO_API_KEY,
+        "content-type": "application/json",
       },
       body: JSON.stringify({
-        from: process.env.EMAIL_FROM || "onboarding@resend.dev",
-        to,
+        sender: {
+          name: senderName,
+          email: senderEmail,
+        },
+        to: [
+          {
+            email: to,
+            name: toName || to,
+          },
+        ],
         subject,
-        html,
+        htmlContent: html,
       }),
     })
 
     if (!response.ok) {
-      let errorData: Record<string, unknown> = {}
-      try {
-        errorData = await response.json()
-      } catch {
-        errorData = { status: response.status, statusText: response.statusText }
-      }
-
-      console.error("[Email Service] API error:", errorData)
-
-      const errorName = (errorData as { name?: string }).name
-      const errorMessage = (errorData as { message?: string }).message || ""
-
-      if (errorName === "validation_error" && errorMessage.includes("domain is not verified")) {
-        console.log("[Email Service] Domain not verified - using fallback mode")
-        logEmailFallback()
-        return true // Always allow flow to continue for domain verification issues
-      }
-
-      // For other errors, only fallback in non-production
-      if (!isStrictProduction) {
-        logEmailFallback()
-        return true
-      }
+      const errorData = await response.json().catch(() => ({}))
+      console.error("[Email Service] Failed to send email:", response.status)
       return false
     }
 
     return true
   } catch (error) {
-    console.error("[Email Service] Error sending email:", error)
-    if (!isStrictProduction) {
-      console.log("[Email Service] Non-production mode - continuing despite error")
-      logEmailFallback()
-      return true
-    }
+    console.error("[Email Service] Error sending email")
     return false
   }
 }

@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
-import { Loader2, AlertCircle, UserPlus } from "lucide-react"
+import { Loader2, AlertCircle, UserPlus, Shield } from "lucide-react"
 import { toast } from "sonner"
 import { z } from "zod"
 import { Button } from "@/components/ui/button"
@@ -257,15 +257,11 @@ export function TransferForm({ account, beneficiaries, preselectedBeneficiaryId,
         </Alert>
       )}
 
-      {/* MFA Warning */}
-      {amount >= 300 && !userHasMfa && (
+      {amount > 0 && (
         <Alert>
-          <AlertCircle className="h-4 w-4" />
+          <Shield className="h-4 w-4" />
           <AlertDescription>
-            Transfers of {formatCurrency(300, account.currency)} or more require two-factor authentication.{" "}
-            <Link href="/settings" className="font-medium text-primary hover:underline">
-              Enable MFA
-            </Link>
+            All transfers require verification via a one-time code sent to your email for security.
           </AlertDescription>
         </Alert>
       )}
