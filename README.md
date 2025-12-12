@@ -364,7 +364,7 @@ const securityHeaders = {
 
 \`\`\`bash
 # Clone the repository
-git clone https://github.com/AhmedMetaoua/banking-web-application
+git clone https://github.com/your-repo/banking-web-application.git
 
 # Install dependencies
 pnpm install
